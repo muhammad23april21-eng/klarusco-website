@@ -1896,7 +1896,7 @@ a.channel:hover .channel__arrow {
 }
 .quote-form__foot {
   display: grid;
-  justify-items: center;
+  justify-items: start;
   gap: 12px;
   padding-top: 6px;
 }

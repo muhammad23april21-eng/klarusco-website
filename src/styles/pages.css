@@ -1865,8 +1865,8 @@ a.channel:hover .channel__arrow {
 }
 .contact__form-wrap--centered .contact__form-head {
   max-width: 620px;
-  margin: 0 auto 36px;
-  text-align: center;
+  margin: 0 0 36px;
+  text-align: left;
 }
 .quote-form {
   gap: 34px;

@@ -56,7 +56,7 @@ If the form says it couldn't send, look at **hPanel → Advanced → PHP error l
 
 ### Local development
 
-`npm run dev` has no PHP, so the contact form shows its email/WhatsApp fallback. Production builds read `VITE_FORM_ENDPOINT=/api/contact.php` and `VITE_BOOKING_ENDPOINT=/api/booking.php` from `.env.production`.
+Both `.env.development` and `.env.production` set `VITE_FORM_ENDPOINT=/api/contact.php` and `VITE_BOOKING_ENDPOINT=/api/booking.php`, so localhost and the live site call the same PHP endpoints. During `npm run dev` the Vite dev server forwards `/api/*` to the local PHP server (`npm run dev:api`); without it, or without a local `private/mail.ini`, the form shows its "could not be sent" error instead of the success popup.
 
 **Meeting requests during development:** `.env.development` points the popup's meeting form at `/api/booking.php`, and the Vite dev server forwards `/api/*` to a local PHP server. Run both:
 

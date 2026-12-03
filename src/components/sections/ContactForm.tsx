@@ -269,8 +269,8 @@ export function ContactForm() {
       return;
     }
     if (!config.formEndpoint) {
+      // Nothing was sent: show the "not sent" notice only, never the post-submission popup.
       setStatus("unconfigured");
-      setOptionsOpen(true);
       return;
     }
     // Spam trap: hidden field that only bots fill in; the server ignores those submissions.

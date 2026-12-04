@@ -7,7 +7,7 @@
  *               2. emails the visitor a "request received" confirmation.
  *
  * The date and time are PREFERENCES, not confirmed appointments — the team confirms manually.
- * Accepted: Monday–Friday, today through today + 7 days, one-hour slots starting 9:00 … 17:00
+ * Accepted: any day of the week, today through today + 7 days, one-hour slots starting 0:00 … 23:00
  * Pakistan Standard Time (Asia/Karachi, UTC+5), and not already started.
  *
  * SMTP settings come from the same private mail.ini as contact.php (see README).
@@ -19,7 +19,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
-const SLOT_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17]; // start hours, PKT
+const SLOT_HOURS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]; // start hours, PKT (24 hours)
 const WINDOW_DAYS = 7; // today + the next 7 calendar days
 
 function respond(int $code, array $body): void
@@ -181,7 +181,7 @@ if (!preg_match('/^\+?[0-9 ()\-]{6,40}$/', $b['phone']) || strlen(preg_replace('
 if (mb_strlen($b['company']) < 2) $errors[] = 'company';
 if ($b['country'] === '') $errors[] = 'country';
 // meeting purpose is optional
-if (!$day || $day < $today || $day > $today->modify('+' . WINDOW_DAYS . ' days') || (int) $day->format('N') > 5) $errors[] = 'date';
+if (!$day || $day < $today || $day > $today->modify('+' . WINDOW_DAYS . ' days')) $errors[] = 'date';
 if (!in_array($b['hour'], SLOT_HOURS, true)) $errors[] = 'time';
 elseif ($day && $day->setTime($b['hour'], 0) <= $now) $errors[] = 'time'; // that hour has already started
 if ($errors) {

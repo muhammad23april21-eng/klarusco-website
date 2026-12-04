@@ -131,8 +131,8 @@ function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry }:
         <>
           <h2 id="copts-title" className="copts__title">Book a meeting</h2>
           <p className="copts__intro">
-            Tell us when suits you. Choose a preferred weekday within the next 7 days and a one-hour time between 9:00 AM
-            and 6:00 PM Pakistan Standard Time (PKT).
+            Tell us when suits you. Choose any preferred day within the next 7 days and any one-hour time, around the
+            clock, in Pakistan Standard Time (PKT).
           </p>
           <BookingForm
             prefill={prefill}

@@ -7,30 +7,28 @@ import { countries, findCountry } from '../../content/countries'
  * Meeting request form inside the contact-options popup ("Book a Meeting"): sends the request to
  * the team and a confirmation to the visitor. The date and time are preferences only — the team
  * confirms availability manually.
- * Window: today + 7 days, Monday–Friday, one-hour slots 9 AM – 6 PM Pakistan time (PKT, UTC+5).
- * public/api/booking.php re-checks all of this.
+ * Window: today + 7 days, every day of the week, one-hour slots around the clock (24 hours)
+ * in Pakistan time (PKT, UTC+5). public/api/booking.php re-checks all of this.
  */
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000 // Pakistan has no daylight saving
 const WINDOW_DAYS = 7
-const SLOTS = [
-  { hour: 9, label: '9–10 AM' },
-  { hour: 10, label: '10–11 AM' },
-  { hour: 11, label: '11 AM–12 PM' },
-  { hour: 12, label: '12–1 PM' },
-  { hour: 13, label: '1–2 PM' },
-  { hour: 14, label: '2–3 PM' },
-  { hour: 15, label: '3–4 PM' },
-  { hour: 16, label: '4–5 PM' },
-  { hour: 17, label: '5–6 PM' },
-]
+/** "12–1 AM", "9–10 AM", "11 AM–12 PM", … "11 PM–12 AM" */
+const formatSlot = (hour: number) => {
+  const h12 = (h: number) => h % 12 || 12
+  const ap = (h: number) => (h % 24 < 12 ? 'AM' : 'PM')
+  const end = hour + 1
+  return ap(hour) === ap(end)
+    ? `${h12(hour)}–${h12(end)} ${ap(end)}`
+    : `${h12(hour)} ${ap(hour)}–${h12(end)} ${ap(end)}`
+}
+const SLOTS = Array.from({ length: 24 }, (_, hour) => ({ hour, label: formatSlot(hour) }))
 
 interface WindowDay {
   date: string // YYYY-MM-DD (PKT)
   weekdayShort: string
   dayMonth: string
   longText: string // "Tuesday, 17 November 2026"
-  weekend: boolean
   /** Start hours that have already begun (today only) */
   pastHours: number[]
 }
@@ -47,7 +45,6 @@ function bookingWindow(): WindowDay[] {
       weekdayShort: fmt({ weekday: 'short' }),
       dayMonth: fmt({ day: 'numeric', month: 'short' }),
       longText: fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
-      weekend: d.getUTCDay() === 0 || d.getUTCDay() === 6,
       pastHours: i === 0 ? SLOTS.filter((s) => s.hour <= t.getUTCHours()).map((s) => s.hour) : [],
     })
   }
@@ -141,8 +138,8 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
     setDays(fresh)
     const freshDay = fresh.find((d) => d.date === values.date)
     let v = values
-    if (values.date && (!freshDay || freshDay.weekend || (values.hour !== null && freshDay.pastHours.includes(values.hour)))) {
-      v = { ...values, date: freshDay && !freshDay.weekend ? values.date : '', hour: null }
+    if (values.date && (!freshDay || (values.hour !== null && freshDay.pastHours.includes(values.hour)))) {
+      v = { ...values, date: freshDay ? values.date : '', hour: null }
       setValues(v)
     }
     const errs = validate(v)
@@ -276,9 +273,9 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
           </span>
           <div className={`cbook__days${errors.date ? ' is-invalid' : ''}`} role="group" aria-labelledby={`${uid}-date-label`}>
             {days.map((d, i) => {
-              const noSlotsLeft = !d.weekend && d.pastHours.length === SLOTS.length
-              const disabled = d.weekend || noSlotsLeft
-              const note = d.weekend ? 'Weekend' : noSlotsLeft ? 'Closed' : 'Available'
+              // Only today can run out of slots (every hour already started); no day is closed.
+              const disabled = d.pastHours.length === SLOTS.length
+              const note = disabled ? 'Passed' : 'Available'
               return (
                 <button
                   key={d.date}
@@ -331,7 +328,7 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
           )}
           {err('time')}
           <p className="cbook__tz">
-            Times are Pakistan Standard Time (PKT, UTC+5), Monday to Friday, within the next 7 days.
+            Times are Pakistan Standard Time (PKT, UTC+5), any day and any hour, within the next 7 days.
             {visitorTimezone && visitorTimezone !== 'Asia/Karachi' ? ` Your timezone: ${visitorTimezone}.` : ''}
           </p>
         </div>

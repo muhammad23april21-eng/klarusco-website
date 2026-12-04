@@ -2530,7 +2530,7 @@ button.copts__opt {
   background: var(--sage);
   border-color: var(--gold);
 }
-/* Weekend or no times left today: grey and unselectable */
+/* No times left today: grey and unselectable */
 .cbook__day:disabled {
   color: #8a90a2;
   background: #eceef3;

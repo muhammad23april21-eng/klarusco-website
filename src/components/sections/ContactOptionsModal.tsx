@@ -20,12 +20,16 @@ interface Props {
   prefill?: BookingPrefill
   /** Contact-form payload, passed on to the team's meeting-request email. */
   enquiry?: object
+  /** Id of the enquiry the backend is holding; a meeting request sends it in the same email. */
+  enquiryId?: string
+  /** Called once the meeting request has been sent (it included the enquiry). */
+  onBooked?: () => void
 }
 
 type View = 'options' | 'meeting' | 'done'
 
 /** Shown after a valid Contact Us submission: WhatsApp, email or a meeting request. */
-export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, prefill, enquiry }: Props) {
+export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -64,6 +68,8 @@ export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, pr
             onSelect={onSelect}
             prefill={prefill}
             enquiry={enquiry}
+            enquiryId={enquiryId}
+            onBooked={onBooked}
           />
         </motion.div>
       )}
@@ -72,12 +78,12 @@ export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, pr
   )
 }
 
-interface PanelProps extends Pick<Props, 'onClose' | 'sent' | 'summary' | 'onSelect' | 'prefill' | 'enquiry'> {
+interface PanelProps extends Pick<Props, 'onClose' | 'sent' | 'summary' | 'onSelect' | 'prefill' | 'enquiry' | 'enquiryId' | 'onBooked'> {
   closeRef: RefObject<HTMLButtonElement | null>
 }
 
 /** Popup body. Mounted each time the popup opens, so it always starts on the three options. */
-function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry }: PanelProps) {
+function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked }: PanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>('options')
   const [result, setResult] = useState<DetailsResult | null>(null)
@@ -137,8 +143,10 @@ function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry }:
           <BookingForm
             prefill={prefill}
             enquiry={enquiry}
+            enquiryId={enquiryId}
             onBack={() => setView('options')}
             onDone={(r) => {
+              onBooked?.()
               setResult(r)
               setView('done')
             }}

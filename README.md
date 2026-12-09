@@ -33,6 +33,8 @@ The site is a single-page app, so the host must send every path to `index.html`.
 
 The Contact Us form posts to `public/api/contact.php`, which Vite copies into `dist/` and the deploy workflow uploads to `public_html/api/contact.php`. It sends the full enquiry to **info@klarusco.com** (Reply-To is the visitor) and a short confirmation to the visitor with their name, company and selected plan only. It uses Hostinger SMTP: `smtp.hostinger.com`, port 465, SSL.
 
+**One business email per enquiry.** On submit the visitor's confirmation is sent straight away, while the enquiry waits in `private/pending/` (next to `mail.ini`, created automatically) until the visitor picks an option in the popup. *Contact via Email / WhatsApp*, closing the popup or leaving the page sends the normal enquiry email; *Book a Meeting* sends one combined email (enquiry + meeting) from `api/booking.php`. An enquiry nobody picked up is emailed after 30 minutes, on the next form request. Logic: `public/api/pending.inc.php`.
+
 **The SMTP password is never in the code or in GitHub.** It lives in a private file on the server, outside `public_html`, so the website can't serve it and deploys never overwrite it.
 
 ### One-time setup (do this before deploying)

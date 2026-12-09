@@ -188,9 +188,25 @@ if ($errors) {
     respond(422, ['ok' => false, 'error' => 'validation', 'fields' => array_values(array_unique($errors))]);
 }
 
+require __DIR__ . '/pending.inc.php';
+$pendingDir = pending_dir($configPath);
+$enquiryId = (string) ($in['enquiryId'] ?? '');
+// Repeated meeting request for the same Contact Us enquiry: it was already emailed, do not send it again.
+if ($pendingDir !== null && pending_marker($pendingDir, $enquiryId) === 'meeting') {
+    respond(200, ['ok' => true, 'dayText' => $day->format('l, j F Y'), 'time' => slot_label($b['hour']) . ' PKT']);
+}
+
 // Checked only after validation, so rejected (invalid) requests do not use up the allowance.
 if (rate_limited($cfg, $configPath)) {
     respond(429, ['ok' => false, 'error' => 'too_many_requests']);
+}
+
+// The Contact Us enquiry submitted just before is still waiting (see pending.inc.php): take it, so the
+// business receives ONE email with the enquiry and the meeting request instead of two.
+$claim = $pendingDir !== null ? pending_claim($pendingDir, $enquiryId, 'meeting') : null;
+if ($claim === null && $pendingDir !== null && pending_marker($pendingDir, $enquiryId) === 'meeting') {
+    // A simultaneous duplicate of this meeting request took the enquiry first: do not send twice.
+    respond(200, ['ok' => true, 'dayText' => $day->format('l, j F Y'), 'time' => slot_label($b['hour']) . ' PKT']);
 }
 
 /* ------------------------------------------------------------- SMTP client */
@@ -326,12 +342,20 @@ foreach (['Business type' => $e['businessType'], 'System in use' => $e['systemIn
 }
 if ($e['requirements'] !== '') $enquiryLines .= "Requirements:\n{$e['requirements']}\n";
 $enquiryBlock = $enquiryLines !== '' ? "\nOriginal quote enquiry (from the contact form):\n" . $enquiryLines : '';
+if ($claim !== null) {
+    // Combined email: every Contact Us form field, as in the normal enquiry email.
+    $enquiryBlock = "\nContact Us form details (quote request):\n"
+        . enquiry_details($claim['data']['d'], (array) ($claim['data']['resources'] ?? []));
+}
 $footer = "\n" . str_repeat('-', 52) . "\n"
     . 'Submitted: ' . gmdate('Y-m-d H:i') . " UTC\n"
     . "Reply to this email to respond directly to {$b['name']}.\n";
 
-$adminSubject = "Meeting request: {$b['company']} — preferred {$day->format('D j M Y')}, " . slot_label($b['hour']) . ' PKT';
-$adminBody = "New meeting request from the klarusco.com contact popup\n"
+$adminSubject = ($claim !== null ? 'New quote request + meeting request: ' : 'Meeting request: ')
+    . "{$b['company']} — preferred {$day->format('D j M Y')}, " . slot_label($b['hour']) . ' PKT';
+$adminBody = ($claim !== null
+        ? "New quote request with a meeting request from the klarusco.com contact form\n"
+        : "New meeting request from the klarusco.com contact popup\n")
     . str_repeat('-', 52) . "\n\n"
     . "The date and time below are the customer's PREFERENCE, not a confirmed\n"
     . "appointment. Please confirm availability with the customer and share the\n"
@@ -368,7 +392,12 @@ try {
 } catch (Throwable $ex) {
     error_log('[meeting] notification failed: ' . $ex->getMessage());
     if (isset($smtp)) $smtp->quit();
+    if ($claim !== null) pending_release($claim); // the enquiry is still emailed later on its own
     respond(502, ['ok' => false, 'error' => 'send_failed']);
+}
+if ($claim !== null) pending_done($claim, 'meeting');
+elseif ($pendingDir !== null && preg_match('/^[0-9a-f]{32}$/', $enquiryId)) {
+    @file_put_contents("$pendingDir/$enquiryId.done", 'meeting'); // enquiry was emailed earlier on its own
 }
 
 // The request has reached the inbox; a failed confirmation should not show the visitor an error.

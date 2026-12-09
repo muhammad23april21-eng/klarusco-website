@@ -212,15 +212,43 @@ export function ContactForm() {
   const [optionsOpen, setOptionsOpen] = useState(false);
   // After a confirmed submission the Thank You message waits until the visitor picks a contact option
   const [doneVisible, setDoneVisible] = useState(false);
+  // The backend keeps the enquiry until the visitor picks an option, so the business gets one email:
+  // the normal enquiry (WhatsApp / email / closing the popup) or one combined meeting email.
+  const [enquiryId, setEnquiryId] = useState<string | null>(null);
+  const notifiedRef = useRef(false);
+  const notifyEnquiry = useCallback(() => {
+    if (!enquiryId || notifiedRef.current) return;
+    notifiedRef.current = true;
+    // keepalive: still delivered when the visitor is leaving the page
+    fetch(config.formEndpoint, {
+      method: "POST",
+      keepalive: true,
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ stage: "notify", id: enquiryId }),
+    }).catch(() => {
+      /* the backend emails enquiries nobody picked up on its own */
+    });
+  }, [enquiryId]);
+  const markBooked = useCallback(() => {
+    // The meeting request email already contains the enquiry
+    notifiedRef.current = true;
+  }, []);
+  useEffect(() => {
+    if (!enquiryId) return;
+    window.addEventListener("pagehide", notifyEnquiry);
+    return () => window.removeEventListener("pagehide", notifyEnquiry);
+  }, [enquiryId, notifyEnquiry]);
   const closeOptions = useCallback(() => {
     setOptionsOpen(false);
+    notifyEnquiry();
     // The request was already delivered: closing the popup without choosing still shows the Thank You message
     if (status === "sent") setDoneVisible(true);
-  }, [status]);
-  const selectOption = useCallback(() => {
+  }, [status, notifyEnquiry]);
+  const selectOption = useCallback((key: string) => {
     setOptionsOpen(false);
+    if (key !== "meet") notifyEnquiry();
     if (status === "sent") setDoneVisible(true);
-  }, [status]);
+  }, [status, notifyEnquiry]);
   // Guards against duplicate submissions while a request is in flight
   const submittingRef = useRef(false);
   const doneRef = useRef<HTMLDivElement>(null);
@@ -289,8 +317,10 @@ export function ContactForm() {
         body: JSON.stringify({ ...payload(values), website }),
       });
       // Success only when the backend confirms it: HTTP 2xx and { ok: true }
-      const body = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; id?: string } | null;
       const ok = res.ok && body?.ok === true;
+      notifiedRef.current = false;
+      setEnquiryId(ok && typeof body?.id === "string" ? body.id : null);
       setRateLimited(res.status === 429);
       setStatus(ok ? "sent" : "error");
       // Emails are sent: offer WhatsApp / email / meeting before showing the Thank You message
@@ -347,6 +377,8 @@ export function ContactForm() {
         countryCode: values.country,
       }}
       enquiry={status === "sent" ? payload(values) : undefined}
+      enquiryId={enquiryId ?? undefined}
+      onBooked={markBooked}
     />
   );
 

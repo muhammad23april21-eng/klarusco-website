@@ -5,6 +5,7 @@ import { ArrowRight, Menu, X } from 'lucide-react'
 import { hero, nav, routes } from '../../content/site'
 import { ease } from '../motion'
 import { Logo } from './Logo'
+import { reloadIfOnContact } from '../../hooks/reloadContact'
 
 /** Pages whose banner starts on a light background need dark header text before scrolling. */
 const lightBannerRoutes: string[] = [routes.pricing]
@@ -65,7 +66,7 @@ export function Header() {
         </nav>
 
         <div className="header__actions">
-          <NavLink to={routes.contact} className="btn btn--gold header__cta">
+          <NavLink to={routes.contact} className="btn btn--gold header__cta" onClick={reloadIfOnContact}>
             <span>Get a Quote</span>
             <ArrowRight className="btn__arrow" size={16} aria-hidden="true" />
           </NavLink>
@@ -115,7 +116,7 @@ export function Header() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.5 }}
             >
-              <NavLink to={routes.contact} className="btn btn--gold">
+              <NavLink to={routes.contact} className="btn btn--gold" onClick={reloadIfOnContact}>
                 <span>Get a Quote</span>
               </NavLink>
             </motion.div>

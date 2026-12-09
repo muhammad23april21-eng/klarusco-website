@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { AlertCircle, ArrowLeft, Info, Loader2 } from 'lucide-react'
 import { config } from '../../content/site'
 import { countries, findCountry } from '../../content/countries'
@@ -69,6 +69,8 @@ interface Props {
   prefill?: BookingPrefill
   /** Contact-form payload submitted just before; included in the team's email. */
   enquiry?: object
+  /** Id of the enquiry the backend is holding: the team then gets one combined email. */
+  enquiryId?: string
   onBack: () => void
   onDone: (result: DetailsResult) => void
 }
@@ -84,7 +86,7 @@ const visitorTimezone = (() => {
   }
 })()
 
-export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
+export function BookingForm({ prefill, enquiry, enquiryId, onBack, onDone }: Props) {
   const uid = useId()
   const [days, setDays] = useState(bookingWindow)
   const [values, setValues] = useState({
@@ -100,6 +102,8 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
   const [errors, setErrors] = useState<Errors>({})
   const [submitted, setSubmitted] = useState(false)
   const [sending, setSending] = useState(false)
+  // Blocks a second click before React re-renders (prevents duplicate meeting emails)
+  const sendingRef = useRef(false)
   const [formError, setFormError] = useState('')
 
   const selectedDay = days.find((d) => d.date === values.date)
@@ -131,7 +135,7 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (sending) return
+    if (sending || sendingRef.current) return
     setSubmitted(true)
     // The window moves on every day / hour: recompute before checking the choice.
     const fresh = bookingWindow()
@@ -158,6 +162,7 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
     }
 
     const trap = (e.currentTarget as HTMLFormElement).elements.namedItem('website')
+    sendingRef.current = true
     setSending(true)
     setFormError('')
     try {
@@ -176,6 +181,7 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
           purpose: v.purpose.trim(),
           timezone: visitorTimezone,
           enquiry: enquiry ?? null,
+          enquiryId: enquiryId ?? null,
           website: trap instanceof HTMLInputElement ? trap.value : '',
         }),
       })
@@ -198,6 +204,7 @@ export function BookingForm({ prefill, enquiry, onBack, onDone }: Props) {
     } catch {
       setFormError('Sorry, your meeting request could not be sent. Please check your connection and try again.')
     } finally {
+      sendingRef.current = false
       setSending(false)
     }
   }

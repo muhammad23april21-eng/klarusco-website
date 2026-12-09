@@ -86,6 +86,30 @@ if (trim((string) ($in['website'] ?? '')) !== '') {
     respond(200, ['ok' => true]);
 }
 
+/* ------------------------------------------------- deferred business email */
+
+// The business email waits for the visitor's choice in the contact-options popup (see pending.inc.php).
+require __DIR__ . '/pending.inc.php';
+$pendingDir = pending_dir($configPath);
+
+// Stage "notify": the visitor chose WhatsApp / email or closed the popup — email the enquiry now.
+if (($in['stage'] ?? '') === 'notify') {
+    $claim = $pendingDir !== null ? pending_claim($pendingDir, (string) ($in['id'] ?? '')) : null;
+    if ($claim !== null) {
+        try {
+            send_enquiry($cfg, $claim['data']);
+        } catch (Throwable $e) {
+            error_log('[contact] notification failed: ' . $e->getMessage());
+            pending_release($claim); // retried by the next notify or the stale check below
+            respond(502, ['ok' => false, 'error' => 'send_failed']);
+        }
+        pending_done($claim);
+    }
+    // Unknown id: already emailed, or included in a meeting request — nothing more to send.
+    flush_stale_enquiries($cfg, $pendingDir);
+    respond(200, ['ok' => true]);
+}
+
 /* --------------------------------------------------------------- rate limit */
 
 function rate_limited(array $cfg, string $configPath): bool
@@ -270,42 +294,81 @@ function build_message(array $h, string $body): string
         'Subject: ' . enc($h['subject']),
         'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
         'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: base64',
     ];
     if (!empty($h['replyTo'])) $headers[] = 'Reply-To: ' . address($h['replyTo'], $h['replyName'] ?? '');
     if (!empty($h['auto'])) $headers[] = 'Auto-Submitted: auto-replied';
-    $body = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $body));
-    return implode("\r\n", $headers) . "\r\n\r\n" . rtrim(chunk_split(base64_encode($body), 76, "\r\n"));
+    $b64 = fn(string $s) => rtrim(chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $s))), 76, "\r\n"));
+    if (empty($h['html'])) {
+        $headers[] = 'Content-Type: text/plain; charset=UTF-8';
+        $headers[] = 'Content-Transfer-Encoding: base64';
+        return implode("\r\n", $headers) . "\r\n\r\n" . $b64($body);
+    }
+    // Plain text plus an HTML version (used for the customer confirmation's clickable WhatsApp link).
+    $boundary = 'kc-' . bin2hex(random_bytes(12));
+    $headers[] = "Content-Type: multipart/alternative; boundary=\"$boundary\"";
+    $part = fn(string $type, string $s) => "--$boundary\r\nContent-Type: $type; charset=UTF-8\r\n"
+        . "Content-Transfer-Encoding: base64\r\n\r\n" . $b64($s) . "\r\n";
+    return implode("\r\n", $headers) . "\r\n\r\n"
+        . $part('text/plain', $body) . $part('text/html', (string) $h['html']) . "--$boundary--";
 }
 
 /* ------------------------------------------------------------ the messages */
 
-$resLines = '';
-if ($resources) {
-    $resLines = 'Resources' . ($d['resourceMeasure'] !== '' ? " ({$d['resourceMeasure']})" : '') . ":\n";
-    foreach ($resources as [$n, $v]) $resLines .= "  - $n" . ($v !== null ? ": $v" : '') . "\n";
+/** The business enquiry email (unchanged content). $data = ['d' => fields, 'resources' => rows, 'submitted' => time]. */
+function send_enquiry_with(Smtp $smtp, array $cfg, array $data): void
+{
+    $d = $data['d'];
+    $contactName = ($d['representativeName'] ?? '') !== '' ? $d['representativeName'] : $d['email'];
+    $adminBody = "New quote request from the klarusco.com contact form\n"
+        . str_repeat('-', 52) . "\n\n"
+        . enquiry_details($d, (array) ($data['resources'] ?? [])) . "\n"
+        . str_repeat('-', 52) . "\n"
+        . 'Submitted: ' . gmdate('Y-m-d H:i', (int) ($data['submitted'] ?? time())) . " UTC\n"
+        . "Reply to this email to respond directly to $contactName.\n";
+    $toEmail = (string) $cfg['mail_to'];
+    $smtp->send((string) $cfg['mail_from'], $toEmail, build_message([
+        'fromEmail' => (string) $cfg['mail_from'], 'fromName' => 'Klarus & Co Website',
+        'toEmail' => $toEmail, 'toName' => 'Klarus & Co',
+        'replyTo' => $d['email'], 'replyName' => $d['representativeName'] ?? '',
+        'subject' => 'New quote request: ' . (($d['companyName'] ?? '') !== '' ? $d['companyName'] : $contactName),
+    ], $adminBody));
+}
+
+function open_smtp(array $cfg): Smtp
+{
+    $smtp = new Smtp((string) $cfg['smtp_host'], (int) $cfg['smtp_port'], (string) $cfg['smtp_secure']);
+    $smtp->login('klarusco.com', (string) $cfg['smtp_user'], (string) $cfg['smtp_pass']);
+    return $smtp;
+}
+
+function send_enquiry(array $cfg, array $data): void
+{
+    $smtp = open_smtp($cfg);
+    try {
+        send_enquiry_with($smtp, $cfg, $data);
+    } finally {
+        $smtp->quit();
+    }
+}
+
+/** Email enquiries whose visitor never chose an option (tab closed, connection lost, …). */
+function flush_stale_enquiries(array $cfg, ?string $dir): void
+{
+    if ($dir === null) return;
+    foreach (pending_stale($dir) as $claim) {
+        try {
+            send_enquiry($cfg, $claim['data']);
+            pending_done($claim);
+        } catch (Throwable $e) {
+            error_log('[contact] stale notification failed: ' . $e->getMessage());
+            pending_release($claim);
+            return; // mail is failing: try again on a later request
+        }
+    }
 }
 
 // Optional fields left blank read "Not provided".
 $or = fn(string $v) => $v !== '' ? $v : 'Not provided';
-$contactName = $d['representativeName'] !== '' ? $d['representativeName'] : $d['email'];
-
-$adminBody = "New quote request from the klarusco.com contact form\n"
-    . str_repeat('-', 52) . "\n\n"
-    . "Company name:        {$or($d['companyName'])}\n"
-    . "Country:             {$or($d['country'])}\n"
-    . "Representative name: {$or($d['representativeName'])}\n"
-    . "Email:               {$d['email']}\n"
-    . "Contact number:      {$d['contactNumber']}\n"
-    . "Business type:       {$or($d['businessType'])}\n"
-    . "System in use:       {$or($d['systemInUse'])}\n"
-    . "Plan model:          {$or($d['planModel'])}\n"
-    . ($resLines !== '' ? "\n" . $resLines : '')
-    . "\nRequirements:\n" . $or($d['requirements']) . "\n\n"
-    . str_repeat('-', 52) . "\n"
-    . 'Submitted: ' . gmdate('Y-m-d H:i') . " UTC\n"
-    . "Reply to this email to respond directly to $contactName.\n";
 
 // Confirmation: name, company and plan only — never the visitor's free-text message.
 $userBody = ($d['representativeName'] !== '' ? "Dear {$d['representativeName']},\n\n" : "Hello,\n\n")
@@ -317,28 +380,34 @@ $userBody = ($d['representativeName'] !== '' ? "Dear {$d['representativeName']},
     . "Kind regards,\n"
     . "Klarus & Co\n"
     . "https://klarusco.com\n";
+// WhatsApp number at the very bottom: a link in the HTML version, number + link in the plain-text version.
+$waNumber = '+92 322 8504060';
+$waLink = 'https://wa.me/923228504060';
+$userText = $userBody . "\nWhatsApp: $waNumber ($waLink)\n";
+$userHtml = '<div style="white-space:pre-wrap">' . htmlspecialchars($userBody, ENT_QUOTES, 'UTF-8')
+    . "\nWhatsApp: <a href=\"$waLink\">$waNumber</a>\n</div>";
 
 $fromEmail = (string) $cfg['mail_from'];
 $fromName = (string) $cfg['mail_from_name'];
 $toEmail = (string) $cfg['mail_to'];
 
-try {
-    $smtp = new Smtp((string) $cfg['smtp_host'], (int) $cfg['smtp_port'], (string) $cfg['smtp_secure']);
-    $smtp->login('klarusco.com', (string) $cfg['smtp_user'], (string) $cfg['smtp_pass']);
+// Keep the enquiry until the visitor picks an option. If it cannot be stored, email it now (as before).
+$id = bin2hex(random_bytes(16));
+$enquiry = ['d' => $d, 'resources' => $resources, 'submitted' => time()];
+$deferred = $pendingDir !== null && pending_save($pendingDir, $id, $enquiry);
 
-    $smtp->send($fromEmail, $toEmail, build_message([
-        'fromEmail' => $fromEmail, 'fromName' => 'Klarus & Co Website',
-        'toEmail' => $toEmail, 'toName' => 'Klarus & Co',
-        'replyTo' => $d['email'], 'replyName' => $d['representativeName'],
-        'subject' => 'New quote request: ' . ($d['companyName'] !== '' ? $d['companyName'] : $contactName),
-    ], $adminBody));
+try {
+    $smtp = open_smtp($cfg);
+    if (!$deferred) send_enquiry_with($smtp, $cfg, $enquiry);
 } catch (Throwable $e) {
-    error_log('[contact] notification failed: ' . $e->getMessage());
+    error_log('[contact] ' . ($deferred ? 'mail login' : 'notification') . ' failed: ' . $e->getMessage());
+    if ($deferred) pending_discard($pendingDir, $id);
     if (isset($smtp)) $smtp->quit();
     respond(502, ['ok' => false, 'error' => 'send_failed']);
 }
 
-// The enquiry has reached the inbox; a failed confirmation should not show the visitor an error.
+// The mail server accepted the login, so the enquiry will be delivered; a failed confirmation
+// (e.g. a mistyped visitor address) should not show the visitor an error.
 try {
     $smtp->cmd('RSET', 250);
     $smtp->send($fromEmail, $d['email'], build_message([
@@ -347,10 +416,12 @@ try {
         'replyTo' => $toEmail, 'replyName' => $fromName,
         'subject' => 'We have received your quote request — Klarus & Co',
         'auto' => true,
-    ], $userBody));
+        'html' => $userHtml,
+    ], $userText));
 } catch (Throwable $e) {
     error_log('[contact] confirmation failed: ' . $e->getMessage());
 }
 $smtp->quit();
 
-respond(200, ['ok' => true]);
+flush_stale_enquiries($cfg, $pendingDir);
+respond(200, $deferred ? ['ok' => true, 'id' => $id] : ['ok' => true]);

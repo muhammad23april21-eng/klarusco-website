@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUp, Mail } from 'lucide-react'
 import { brand, hero, nav, popupContact, routes, services } from '../../content/site'
 import { Logo } from './Logo'
+import { reloadIfOnContact } from '../../hooks/reloadContact'
 
 /** Official WhatsApp brand glyph. */
 function WhatsAppIcon({ size = 16 }: { size?: number }) {
@@ -32,7 +33,7 @@ export function Footer() {
               ))}
             </p>
             <div className="footer__cta">
-              <Link to={routes.contact} className="btn btn--gold">
+              <Link to={routes.contact} className="btn btn--gold" onClick={reloadIfOnContact}>
                 <span>Get a Quote</span>
               </Link>
             </div>

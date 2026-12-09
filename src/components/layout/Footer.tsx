@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { ArrowUp, Mail } from 'lucide-react'
 import { brand, hero, nav, popupContact, routes, services } from '../../content/site'
 import { Logo } from './Logo'
-import { reloadIfOnContact } from '../../hooks/reloadContact'
+import { reloadIfOnContact, samePageLinkHandler } from '../../hooks/reloadContact'
 
 /** Official WhatsApp brand glyph. */
 function WhatsAppIcon({ size = 16 }: { size?: number }) {
@@ -50,7 +50,9 @@ export function Footer() {
             <ul className="footer__links">
               {nav.map((n) => (
                 <li key={n.to}>
-                  <Link to={n.to}>{n.label}</Link>
+                  <Link to={n.to} onClick={samePageLinkHandler(n.to)}>
+                    {n.label}
+                  </Link>
                 </li>
               ))}
             </ul>

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ArrowUpRight, CalendarDays, CheckCircle2, Mail, MessageCircle, X } from 'lucide-react'
+import { AlertCircle, ArrowUpRight, CalendarDays, CheckCircle2, Mail, MessageCircle, X } from 'lucide-react'
 import { parsePhoneNumberFromString } from 'libphonenumber-js/min'
 import { popupContact } from '../../content/site'
 import { ease } from '../motion'
@@ -24,12 +24,14 @@ interface Props {
   enquiryId?: string
   /** Called once the meeting request has been sent (it included the enquiry). */
   onBooked?: () => void
+  /** "Contact via Email": the website emails the enquiry; resolves true once the server confirmed it. */
+  onEmail?: () => Promise<boolean>
 }
 
 type View = 'options' | 'meeting' | 'done'
 
 /** Shown after a valid Contact Us submission: WhatsApp, email or a meeting request. */
-export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked }: Props) {
+export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked, onEmail }: Props) {
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -70,6 +72,7 @@ export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, pr
             enquiry={enquiry}
             enquiryId={enquiryId}
             onBooked={onBooked}
+            onEmail={onEmail}
           />
         </motion.div>
       )}
@@ -78,15 +81,27 @@ export function ContactOptionsModal({ open, onClose, sent, summary, onSelect, pr
   )
 }
 
-interface PanelProps extends Pick<Props, 'onClose' | 'sent' | 'summary' | 'onSelect' | 'prefill' | 'enquiry' | 'enquiryId' | 'onBooked'> {
+interface PanelProps extends Pick<Props, 'onClose' | 'sent' | 'summary' | 'onSelect' | 'prefill' | 'enquiry' | 'enquiryId' | 'onBooked' | 'onEmail'> {
   closeRef: RefObject<HTMLButtonElement | null>
 }
 
 /** Popup body. Mounted each time the popup opens, so it always starts on the three options. */
-function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked }: PanelProps) {
+function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, enquiryId, onBooked, onEmail }: PanelProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const [view, setView] = useState<View>('options')
   const [result, setResult] = useState<DetailsResult | null>(null)
+  // "Contact via Email" is sent by the website itself (no email app opens)
+  const [mailSending, setMailSending] = useState(false)
+  const [mailError, setMailError] = useState('')
+  const sendByEmail = async () => {
+    if (mailSending) return
+    setMailSending(true)
+    setMailError('')
+    const ok = onEmail ? await onEmail() : true
+    setMailSending(false)
+    if (ok) onSelect?.('mail') // closes the popup and shows the Thank You message
+    else setMailError('Sorry, your request could not be sent by email. Please try again, or contact us on WhatsApp.')
+  }
 
   // Start each view at the top of the (scrollable) panel
   useEffect(() => {
@@ -97,9 +112,6 @@ function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, e
   // WhatsApp opens with the full enquiry typed in; the visitor only has to press Send.
   const waText = `Hello Klarus & Co, I have submitted a quote request on your website:\n\n${summary}`
   const wa = `https://wa.me/${popupContact.whatsappNumber}?text=${encodeURIComponent(waText)}`
-  // The email app opens a draft to info@klarusco.com with the same details.
-  const mailBody = `Hello Klarus & Co,\n\nI have submitted a quote request on your website. My details:\n\n${summary}\n`
-  const mail = `mailto:${popupContact.email}?subject=${encodeURIComponent('Quote Request – Klarus & Co')}&body=${encodeURIComponent(mailBody)}`
 
   const optionBody = (Icon: typeof Mail, label: string, detail: string) => (
     <>
@@ -197,19 +209,16 @@ function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, e
               </a>
             </li>
             <li>
-              <a
+              {/* The website emails the enquiry to info@klarusco.com; the visitor stays on the page. */}
+              <button
+                type="button"
                 className="copts__opt"
-                href={mail}
-                onClick={(e) => {
-                  // Open the visitor's email app directly so no parent handler can intercept the click.
-                  e.preventDefault()
-                  e.stopPropagation()
-                  window.location.href = mail
-                  onSelect?.('mail')
-                }}
+                onClick={sendByEmail}
+                disabled={mailSending}
+                aria-busy={mailSending}
               >
-                {optionBody(Mail, 'Contact via Email', popupContact.email)}
-              </a>
+                {optionBody(Mail, 'Contact via Email', mailSending ? 'Sending…' : popupContact.email)}
+              </button>
             </li>
             <li>
               {/* Opens only the meeting request form inside this popup. */}
@@ -218,6 +227,12 @@ function Panel({ closeRef, onClose, sent, summary, onSelect, prefill, enquiry, e
               </button>
             </li>
           </ul>
+          {mailError && (
+            <div className="form-msg form-msg--error" role="alert">
+              <AlertCircle size={18} aria-hidden="true" />
+              <p>{mailError}</p>
+            </div>
+          )}
         </>
       )}
     </motion.div>

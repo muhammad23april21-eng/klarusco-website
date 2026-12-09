@@ -216,18 +216,45 @@ export function ContactForm() {
   // the normal enquiry (WhatsApp / email / closing the popup) or one combined meeting email.
   const [enquiryId, setEnquiryId] = useState<string | null>(null);
   const notifiedRef = useRef(false);
+  // Fire-and-forget ping for WhatsApp, closing the popup or leaving the page. sendBeacon is delivered
+  // even when the phone switches to the WhatsApp app or the tab closes; keepalive fetch is the fallback.
   const notifyEnquiry = useCallback(() => {
     if (!enquiryId || notifiedRef.current) return;
     notifiedRef.current = true;
-    // keepalive: still delivered when the visitor is leaving the page
+    const body = JSON.stringify({ stage: "notify", id: enquiryId });
+    try {
+      if (navigator.sendBeacon?.(config.formEndpoint, new Blob([body], { type: "text/plain" }))) return;
+    } catch {
+      /* fall back to fetch */
+    }
     fetch(config.formEndpoint, {
       method: "POST",
       keepalive: true,
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ stage: "notify", id: enquiryId }),
+      body,
     }).catch(() => {
       /* the backend emails enquiries nobody picked up on its own */
     });
+  }, [enquiryId]);
+  // "Contact via Email": the website sends the email itself and waits for the server to confirm,
+  // so the visitor stays on the page (no email app opens) and only sees Thank You once it was sent.
+  const sendEnquiryEmail = useCallback(async (): Promise<boolean> => {
+    if (!enquiryId || notifiedRef.current) return true; // already emailed
+    try {
+      const res = await fetch(config.formEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ stage: "notify", id: enquiryId }),
+      });
+      const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+      if (res.ok && data?.ok === true) {
+        notifiedRef.current = true;
+        return true;
+      }
+    } catch {
+      /* reported below */
+    }
+    return false;
   }, [enquiryId]);
   const markBooked = useCallback(() => {
     // The meeting request email already contains the enquiry
@@ -379,6 +406,7 @@ export function ContactForm() {
       enquiry={status === "sent" ? payload(values) : undefined}
       enquiryId={enquiryId ?? undefined}
       onBooked={markBooked}
+      onEmail={sendEnquiryEmail}
     />
   );
 

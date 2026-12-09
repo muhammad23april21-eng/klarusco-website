@@ -71,12 +71,15 @@ if ($origin !== '' && !in_array($origin, $allowed, true)) {
     respond(403, ['ok' => false, 'error' => 'forbidden']);
 }
 
-if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
-    respond(415, ['ok' => false, 'error' => 'unsupported_type']);
-}
-
 $raw = file_get_contents('php://input', false, null, 0, 32768);
 $in = json_decode((string) $raw, true);
+$type = $_SERVER['CONTENT_TYPE'] ?? '';
+// JSON only. The "notify" ping may also arrive as text/plain: phones send it with navigator.sendBeacon,
+// which survives the visitor switching to WhatsApp or closing the tab.
+$isNotify = is_array($in) && ($in['stage'] ?? '') === 'notify';
+if (stripos($type, 'application/json') !== 0 && !($isNotify && stripos($type, 'text/plain') === 0)) {
+    respond(415, ['ok' => false, 'error' => 'unsupported_type']);
+}
 if (!is_array($in)) {
     respond(400, ['ok' => false, 'error' => 'invalid_json']);
 }

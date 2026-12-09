@@ -5,7 +5,7 @@ import { ArrowRight, Menu, X } from 'lucide-react'
 import { hero, nav, routes } from '../../content/site'
 import { ease } from '../motion'
 import { Logo } from './Logo'
-import { reloadIfOnContact } from '../../hooks/reloadContact'
+import { reloadIfOnContact, samePageLinkHandler } from '../../hooks/reloadContact'
 
 /** Pages whose banner starts on a light background need dark header text before scrolling. */
 const lightBannerRoutes: string[] = [routes.pricing]
@@ -57,7 +57,12 @@ export function Header() {
           <ul>
             {nav.map((item) => (
               <li key={item.to}>
-                <NavLink to={item.to} end={item.to === '/'} className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+                <NavLink
+                  to={item.to}
+                  end={item.to === '/'}
+                  className={({ isActive }) => (isActive ? 'is-active' : undefined)}
+                  onClick={samePageLinkHandler(item.to)}
+                >
                   {item.label}
                 </NavLink>
               </li>
@@ -102,7 +107,16 @@ export function Header() {
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ delay: 0.15 + i * 0.05, duration: 0.6, ease }}
                   >
-                    <NavLink to={item.to} end={item.to === '/'} className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+                    <NavLink
+                      to={item.to}
+                      end={item.to === '/'}
+                      className={({ isActive }) => (isActive ? 'is-active' : undefined)}
+                      onClick={(e) => {
+                        // Tapping the page you are already on: the route does not change, so close the menu here
+                        samePageLinkHandler(item.to)(e)
+                        setOpen(false)
+                      }}
+                    >
                       <span className="mobile-menu__num">{String(i + 1).padStart(2, '0')}</span>
                       {item.label}
                     </NavLink>
@@ -116,7 +130,14 @@ export function Header() {
               animate={{ opacity: 1 }}
               transition={{ delay: 0.5 }}
             >
-              <NavLink to={routes.contact} className="btn btn--gold" onClick={reloadIfOnContact}>
+              <NavLink
+                to={routes.contact}
+                className="btn btn--gold"
+                onClick={(e) => {
+                  reloadIfOnContact(e)
+                  setOpen(false)
+                }}
+              >
                 <span>Get a Quote</span>
               </NavLink>
             </motion.div>

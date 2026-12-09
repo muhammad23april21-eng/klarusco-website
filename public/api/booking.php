@@ -362,7 +362,18 @@ $adminBody = ($claim !== null
     . "Google Meet link by email or WhatsApp before the meeting.\n\n"
     . $details . $enquiryBlock . $footer;
 
+// With the Contact Us enquiry, the visitor gets this one email for both the quote request and the meeting.
+$quoteLines = '';
+if ($claim !== null) {
+    $q = $claim['data']['d'] ?? [];
+    $orq = fn($v): string => (string) $v !== '' ? (string) $v : 'Not provided';
+    $quoteLines = "Thank you for contacting Klarus & Co. We have received your quote request and our team "
+        . "will review your information and get back to you shortly.\n\n"
+        . "Company:          {$orq($q['companyName'] ?? '')}\n"
+        . "Selected plan:    {$orq($q['planModel'] ?? '')}\n\n";
+}
 $userBody = "Dear {$b['name']},\n\n"
+    . $quoteLines
     . "Your meeting request has been received. Our team will review your preferred date and time "
     . "and share the Google Meet link with you via email or WhatsApp before the meeting.\n\n"
     . "Preferred date:   $dayText\n"
@@ -409,7 +420,9 @@ try {
         'fromEmail' => $fromEmail, 'fromName' => $fromName,
         'toEmail' => $b['email'], 'toName' => $b['name'],
         'replyTo' => $toEmail, 'replyName' => $fromName,
-        'subject' => 'Your meeting request has been received — Klarus & Co',
+        'subject' => $claim !== null
+            ? 'We have received your quote and meeting request — Klarus & Co'
+            : 'Your meeting request has been received — Klarus & Co',
         'auto' => true,
     ], $userBody));
 } catch (Throwable $ex) {

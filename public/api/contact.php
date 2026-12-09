@@ -332,11 +332,50 @@ function open_smtp(array $cfg): Smtp
     return $smtp;
 }
 
+/** The visitor's confirmation (unchanged content): name, company and plan only — never their free-text message. */
+function send_confirmation_with(Smtp $smtp, array $cfg, array $d): void
+{
+    $or = fn($v): string => (string) $v !== '' ? (string) $v : 'Not provided';
+    $name = (string) ($d['representativeName'] ?? '');
+    $userBody = ($name !== '' ? "Dear $name,\n\n" : "Hello,\n\n")
+        . "Thank you for contacting Klarus & Co. We have received your quote request and our team "
+        . "will review your information and get back to you shortly.\n\n"
+        . "Company:        {$or($d['companyName'] ?? '')}\n"
+        . "Selected plan:  {$or($d['planModel'] ?? '')}\n\n"
+        . "If you need to add anything, simply reply to this email.\n\n"
+        . "Kind regards,\n"
+        . "Klarus & Co\n"
+        . "https://klarusco.com\n"
+        . "+923228504060\n"; // contact number under the website link (plain text, no link)
+    $smtp->send((string) $cfg['mail_from'], (string) $d['email'], build_message([
+        'fromEmail' => (string) $cfg['mail_from'], 'fromName' => (string) $cfg['mail_from_name'],
+        'toEmail' => (string) $d['email'], 'toName' => $name,
+        'replyTo' => (string) $cfg['mail_to'], 'replyName' => (string) $cfg['mail_from_name'],
+        'subject' => 'We have received your quote request — Klarus & Co',
+        'auto' => true,
+    ], $userBody));
+}
+
+/**
+ * The business enquiry email, then the visitor's confirmation. Throws only when the business email fails;
+ * a failed confirmation (e.g. a mistyped visitor address) is logged.
+ */
+function send_enquiry_and_confirmation(Smtp $smtp, array $cfg, array $data): void
+{
+    send_enquiry_with($smtp, $cfg, $data);
+    try {
+        $smtp->cmd('RSET', 250);
+        send_confirmation_with($smtp, $cfg, $data['d']);
+    } catch (Throwable $e) {
+        error_log('[contact] confirmation failed: ' . $e->getMessage());
+    }
+}
+
 function send_enquiry(array $cfg, array $data): void
 {
     $smtp = open_smtp($cfg);
     try {
-        send_enquiry_with($smtp, $cfg, $data);
+        send_enquiry_and_confirmation($smtp, $cfg, $data);
     } finally {
         $smtp->quit();
     }
@@ -358,54 +397,22 @@ function flush_stale_enquiries(array $cfg, ?string $dir): void
     }
 }
 
-// Optional fields left blank read "Not provided".
-$or = fn(string $v) => $v !== '' ? $v : 'Not provided';
-
-// Confirmation: name, company and plan only — never the visitor's free-text message.
-$userBody = ($d['representativeName'] !== '' ? "Dear {$d['representativeName']},\n\n" : "Hello,\n\n")
-    . "Thank you for contacting Klarus & Co. We have received your quote request and our team "
-    . "will review your information and get back to you shortly.\n\n"
-    . "Company:        {$or($d['companyName'])}\n"
-    . "Selected plan:  {$or($d['planModel'])}\n\n"
-    . "If you need to add anything, simply reply to this email.\n\n"
-    . "Kind regards,\n"
-    . "Klarus & Co\n"
-    . "https://klarusco.com\n";
-// Contact number on the line under the website link (plain text, no link).
-$userBody .= "+923228504060\n";
-
-$fromEmail = (string) $cfg['mail_from'];
-$fromName = (string) $cfg['mail_from_name'];
-$toEmail = (string) $cfg['mail_to'];
-
-// Keep the enquiry until the visitor picks an option. If it cannot be stored, email it now (as before).
+// Keep the enquiry until the visitor picks an option: then the business email and the visitor's
+// confirmation go out together (Book a Meeting sends one combined email to each instead).
+// If it cannot be stored, both are emailed now (as before).
 $id = bin2hex(random_bytes(16));
 $enquiry = ['d' => $d, 'resources' => $resources, 'submitted' => time()];
 $deferred = $pendingDir !== null && pending_save($pendingDir, $id, $enquiry);
 
 try {
+    // Logging in proves the mail server will take the emails, so the visitor sees success only when mail works.
     $smtp = open_smtp($cfg);
-    if (!$deferred) send_enquiry_with($smtp, $cfg, $enquiry);
+    if (!$deferred) send_enquiry_and_confirmation($smtp, $cfg, $enquiry);
 } catch (Throwable $e) {
     error_log('[contact] ' . ($deferred ? 'mail login' : 'notification') . ' failed: ' . $e->getMessage());
     if ($deferred) pending_discard($pendingDir, $id);
     if (isset($smtp)) $smtp->quit();
     respond(502, ['ok' => false, 'error' => 'send_failed']);
-}
-
-// The mail server accepted the login, so the enquiry will be delivered; a failed confirmation
-// (e.g. a mistyped visitor address) should not show the visitor an error.
-try {
-    $smtp->cmd('RSET', 250);
-    $smtp->send($fromEmail, $d['email'], build_message([
-        'fromEmail' => $fromEmail, 'fromName' => $fromName,
-        'toEmail' => $d['email'], 'toName' => $d['representativeName'],
-        'replyTo' => $toEmail, 'replyName' => $fromName,
-        'subject' => 'We have received your quote request — Klarus & Co',
-        'auto' => true,
-    ], $userBody));
-} catch (Throwable $e) {
-    error_log('[contact] confirmation failed: ' . $e->getMessage());
 }
 $smtp->quit();
 

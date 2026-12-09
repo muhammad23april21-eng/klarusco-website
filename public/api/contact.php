@@ -294,22 +294,13 @@ function build_message(array $h, string $body): string
         'Subject: ' . enc($h['subject']),
         'Message-ID: <' . bin2hex(random_bytes(16)) . '@' . $domain . '>',
         'MIME-Version: 1.0',
+        'Content-Type: text/plain; charset=UTF-8',
+        'Content-Transfer-Encoding: base64',
     ];
     if (!empty($h['replyTo'])) $headers[] = 'Reply-To: ' . address($h['replyTo'], $h['replyName'] ?? '');
     if (!empty($h['auto'])) $headers[] = 'Auto-Submitted: auto-replied';
-    $b64 = fn(string $s) => rtrim(chunk_split(base64_encode(str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $s))), 76, "\r\n"));
-    if (empty($h['html'])) {
-        $headers[] = 'Content-Type: text/plain; charset=UTF-8';
-        $headers[] = 'Content-Transfer-Encoding: base64';
-        return implode("\r\n", $headers) . "\r\n\r\n" . $b64($body);
-    }
-    // Plain text plus an HTML version (used for the customer confirmation's clickable WhatsApp link).
-    $boundary = 'kc-' . bin2hex(random_bytes(12));
-    $headers[] = "Content-Type: multipart/alternative; boundary=\"$boundary\"";
-    $part = fn(string $type, string $s) => "--$boundary\r\nContent-Type: $type; charset=UTF-8\r\n"
-        . "Content-Transfer-Encoding: base64\r\n\r\n" . $b64($s) . "\r\n";
-    return implode("\r\n", $headers) . "\r\n\r\n"
-        . $part('text/plain', $body) . $part('text/html', (string) $h['html']) . "--$boundary--";
+    $body = str_replace("\n", "\r\n", str_replace(["\r\n", "\r"], "\n", $body));
+    return implode("\r\n", $headers) . "\r\n\r\n" . rtrim(chunk_split(base64_encode($body), 76, "\r\n"));
 }
 
 /* ------------------------------------------------------------ the messages */
@@ -380,12 +371,8 @@ $userBody = ($d['representativeName'] !== '' ? "Dear {$d['representativeName']},
     . "Kind regards,\n"
     . "Klarus & Co\n"
     . "https://klarusco.com\n";
-// WhatsApp number at the very bottom: a link in the HTML version, number + link in the plain-text version.
-$waNumber = '+92 322 8504060';
-$waLink = 'https://wa.me/923228504060';
-$userText = $userBody . "\nWhatsApp: $waNumber ($waLink)\n";
-$userHtml = '<div style="white-space:pre-wrap">' . htmlspecialchars($userBody, ENT_QUOTES, 'UTF-8')
-    . "\nWhatsApp: <a href=\"$waLink\">$waNumber</a>\n</div>";
+// Contact number on the line under the website link (plain text, no link).
+$userBody .= "+923228504060\n";
 
 $fromEmail = (string) $cfg['mail_from'];
 $fromName = (string) $cfg['mail_from_name'];
@@ -416,8 +403,7 @@ try {
         'replyTo' => $toEmail, 'replyName' => $fromName,
         'subject' => 'We have received your quote request — Klarus & Co',
         'auto' => true,
-        'html' => $userHtml,
-    ], $userText));
+    ], $userBody));
 } catch (Throwable $e) {
     error_log('[contact] confirmation failed: ' . $e->getMessage());
 }

@@ -375,6 +375,8 @@ $userBody = "Dear {$b['name']},\n\n"
     . "Klarus & Co\n"
     . "https://klarusco.com\n";
 $userBody = str_replace(' their local time', ' your local time', $userBody);
+// Contact number on the line under the website link (plain text, no link).
+$userBody .= "+923228504060\n";
 
 $fromEmail = (string) $cfg['mail_from'];
 $fromName = (string) $cfg['mail_from_name'];
